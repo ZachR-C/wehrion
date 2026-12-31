@@ -16,6 +16,7 @@ const glyph = {
   right: '<path d="m10 6 6 6-6 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   bolt: '<path d="m13 2-8 12h6l-1 8 9-12h-6z"/>',
+  sidebar: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/><path class="sidebar-arrow" d="m17 9-3 3 3 3"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',

@@ -3,6 +3,7 @@ import { createPlatformUi } from './platform.mjs';
 
 const main = document.querySelector('#main');
 const sidebar = document.querySelector('#sidebar');
+const page = document.documentElement;
 const topbar = document.querySelector('#topbar');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
@@ -42,24 +43,43 @@ themeMedia.addEventListener('change', () => {
 });
 
 function link(path, label, glyph) {
-  return `<a class="nav-link" href="${path}" data-route aria-current="${state.path === path || (path !== '/' && state.path.startsWith(path + '/')) ? 'page' : 'false'}">${icon(glyph)}<span>${label}</span></a>`;
+  const active = state.path === path || (path !== '/' && state.path.startsWith(path + '/'));
+  return `<a class="nav-link" href="${path}" data-route aria-label="${esc(label)}" aria-current="${active ? 'page' : 'false'}">${icon(glyph)}<span class="sidebar-label">${esc(label)}</span></a>`;
+}
+
+function syncSidebar() {
+  const collapsed = page.dataset.sidebar === 'collapsed';
+  const desktop = topbar.querySelector('[data-action="desktop-sidebar"]');
+  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  desktop.setAttribute('aria-expanded', String(!collapsed));
+  desktop.setAttribute('aria-label', label);
+  desktop.title = label;
+  sidebar.classList.toggle('mobile-open', state.menuOpen);
+  topbar.querySelector('[data-action="mobile-menu"]').setAttribute('aria-expanded', String(state.menuOpen));
+  for (const link of sidebar.querySelectorAll('nav a')) {
+    if (collapsed) link.title = link.getAttribute('aria-label');
+    else link.removeAttribute('title');
+  }
 }
 
 function shell() {
-  sidebar.classList.toggle('mobile-open', state.menuOpen);
   sidebar.innerHTML = `
-    <a class="brand" href="/" data-route aria-label="Wehrion home"><span class="brand-mark">W</span><span>Wehrion</span></a>
+    <a class="brand" href="/" data-route aria-label="Wehrion home"><span class="brand-mark">W</span><span class="sidebar-label">Wehrion</span></a>
     <nav aria-label="Workspace">${navigation.map((item) => link(...item)).join('')}</nav>
     <div class="sidebar-bottom">
-
-      <div class="account"><span class="avatar">${state.data.preview ? 'L' : esc(state.data.user.name?.[0]?.toUpperCase() || 'A')}</span><span><strong>Administrator</strong>${state.data.preview ? '<small>Local preview</small>' : ''}</span>
-      ${state.data.preview ? '' : `<form method="post" action="/auth/logout"><button class="icon-button" title="Sign out" aria-label="Sign out">${icon('logout', 16)}</button></form>`}</div>
+      <div class="account"><span class="avatar">${state.data.preview ? 'L' : esc(state.data.user.name?.[0]?.toUpperCase() || 'A')}</span>
+        <span class="sidebar-label"><strong>Administrator</strong>${state.data.preview ? '<small>Local preview</small>' : ''}</span></div>
+      ${state.data.preview ? '' : `<form method="post" action="/auth/logout"><button class="nav-link sidebar-signout" title="Sign out" aria-label="Sign out">${icon('logout')}<span class="sidebar-label">Sign out</span></button></form>`}
     </div>`;
   const route = navigation.find(([path]) => state.path === path || (path !== '/' && state.path.startsWith(path + '/')));
-  const isDark = document.documentElement.dataset.theme === 'dark';
-  topbar.innerHTML = `<div class="breadcrumb">${iconButton('Toggle navigation', 'mobile-menu', 'menu')}<strong class="mobile-title">${esc(route?.[1] || 'Dashboard')}</strong></div>
+  const isDark = page.dataset.theme === 'dark';
+  topbar.innerHTML = `<div class="breadcrumb">
+      <button type="button" class="icon-button desktop-sidebar-toggle" data-action="desktop-sidebar" aria-controls="sidebar">${icon('sidebar', 18)}</button>
+      <button type="button" class="icon-button mobile-menu-toggle" data-action="mobile-menu" aria-controls="sidebar" aria-label="Toggle navigation" title="Toggle navigation">${icon('menu', 17)}</button>
+      <strong class="mobile-title">${esc(route?.[1] || 'Dashboard')}</strong></div>
     <div class="top-actions">${iconButton(isDark ? 'Use light mode' : 'Use dark mode', 'theme', isDark ? 'sun' : 'moon')}
     <span id="notification-center">${platform.button()}</span>${button('New note', 'new-note', 'plus', 'button top-create')}</div>`;
+  syncSidebar();
 }
 
 function heading(title, detail, actions = '', eyebrow = '') {
@@ -405,7 +425,19 @@ async function action(name, target) {
   if (name.startsWith('platform-')) return platform.action(name);
   const [id, value, offset] = name.split(':');
   if (id === 'route') return go(value);
-  if (id === 'mobile-menu') { state.menuOpen = !state.menuOpen; shell(); return; }
+  if (id === 'mobile-menu') {
+    state.menuOpen = !state.menuOpen;
+    syncSidebar();
+    return;
+  }
+  if (id === 'desktop-sidebar') {
+    const collapsed = page.dataset.sidebar !== 'collapsed';
+    page.dataset.sidebarMotion = '';
+    page.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
+    try { localStorage.setItem('wehrion-sidebar', page.dataset.sidebar); } catch {}
+    syncSidebar();
+    return;
+  }
   if (id === 'theme') {
     if (state.themeSaving) return;
     state.themeSaving = true;
