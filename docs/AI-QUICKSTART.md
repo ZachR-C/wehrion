@@ -6,7 +6,9 @@
 
 Use Codex or Claude Code in this repository. For another coding agent, provide access to the repository and point it to [AGENTS.md](../AGENTS.md) and [BUILD-AN-APP.md](../BUILD-AN-APP.md).
 
-> Read `AGENTS.md` and `BUILD-AN-APP.md`. Create an app named [name] that lets me [specific outcome]. Put its UI, backend, resources, and runbooks in a single app directory. Include useful versioned APIs, API ideas, live notifications where useful, and notification ideas. Include live or proposed dashboard widgets and maintain the portable setup instructions. Follow the release, pause, and removal rules. Test the app through Wehrion locally and show me the app-only deployment plan.
+> Follow `AGENTS.md` and `BUILD-AN-APP.md`. Build [describe what the app should do] as a standalone Wehrion app and deploy it to my workspace.
+
+In Codex, tag those two files in the prompt. In other agents, attach them or reference their repository paths. The agent follows the linked standards from the checkout. Describe the user-facing behavior and mention any product-specific constraints. The tagged files carry the platform requirements.
 
 To update an existing app, give the agent its ID and ask it to start with that app’s `APP.md`, `manifest.json`, `REMOVE.md`, and current release. For an integration, give it the provider app ID and capability you need. Ask it to use the provider’s declared contract and record the dependency.
 

@@ -1,8 +1,6 @@
 # Build an app inside Wehrion
 
-Open the **Personal Site** workspace in Codex. For a new chat, use:
-
-> Read AGENTS.md and BUILD-AN-APP.md. Build or update [describe the software] as a standalone Wehrion app. Keep app code and infrastructure inside its own directory and deploy only its app stack. Apply the API, notification, documentation, widget, portability, lifecycle, releases, and removal rules even where I haven’t specified them.
+This guide turns a short product request into a complete Wehrion app. Follow [AGENTS.md](AGENTS.md), [Dashboard widgets](docs/WIDGETS.md), [Portable installation](docs/PORTABILITY.md), and [App removal](APP-REMOVAL.md). Read only the app and platform references needed for the work, starting with this guide. The user describes the outcome. The repository supplies the integration requirements.
 
 ## 1. Start inside one app
 
@@ -12,7 +10,7 @@ Run `python3 scripts/new-app.py <app-id> "App name"` for a new app. IDs are lowe
 | --- | --- |
 | `web/index.mjs` | App entry exporting `page(root, context)`. This app owns its views, styles and frontend modules. |
 | `backend/index.mjs` | Backend handler, with app modules and lockfiles beside it. |
-| `manifest.json` | Title, vision, functions, operations, declared consumers of other APIs, live notifications, both idea inventories, workflow, goals, lifecycle, release version, and app removal ownership. Root reads this data for the launcher and human details. |
+| `manifest.json` | Title, vision, functions, operations, declared consumers of other APIs, live notifications and widgets, the API, notification, and widget idea inventories, workflow, goals, lifecycle, release version, and app removal ownership. Root reads this data for the launcher and human details. |
 | `aws.json` | Optional AWS resources, scoped role permissions, environment references, and resource notes. |
 | `setup.json` | Required portable setup instructions, recipient input declarations, resource inventory, and source file allowlist. |
 | `APP.md` | Short guide for the next agent. Explain purpose, scope, file map, data model, integrations, workflows, costs, and what to work on next. |
@@ -30,7 +28,7 @@ Every app page gets an **API** button with live contracts and proposed connectio
 - App UI calls `context.call(operation, input)`. Use for first-party operations, including app-private operations.
 - To use another app, declare `"uses": ["provider/operation@1"]` in the consumer manifest. Inspect the provider’s manifest or the API directory. Call `context.connections.call('provider', 'operation', 1, input)` from the app UI. For backend and background connections, use the IAM-authenticated platform client described below. Root checks the caller’s declared dependency, provider’s shared flag, exact version, and lifecycle.
 - A handler receives `{ contract: 1, kind: "operation", operation, version, input, user, source? }`. `user` is the verified Cognito subject from Root or the subject carried by an approved app job. Validate input in the handler and scope reads and writes to that subject. Return `{ data: ... }` or a concise `{ error: "..." }`. An app can also return a `notifications` array.
-- Review API opportunities on every change. Publish genuinely reusable low-risk operations and propose other connections in `apiIdeas`. Describe useful modifiers such as including sender metadata in an inbox result. A proposal has `name`, `description`, and `modifiers`. If no idea applies, supply `review.noApiIdeasReason`. User proposals entered in Root stay editable as separate workspace records through removal and re-addition; deployed proposals are controlled by the app manifest.
+- Review API opportunities on every change. Publish genuinely reusable low-risk operations and propose other connections in `apiIdeas`. Describe useful modifiers such as including sender metadata in an inbox result. A proposal has `name`, `description`, and `modifiers`. If no idea applies, supply `review.noApiIdeasReason`. Root stores user proposals as app-scoped workspace records. Deployed proposals come from the app manifest. The app removal procedure covers both.
 - Keep application credentials inside the provider. For an email app, prefer delegated OAuth, then share capabilities such as `latest-message@1` or a limited account-enrollment workflow. Exchange opaque account references wherever practical. Never put Graph access or refresh tokens, client secrets, or message body text in manifests, release notes, notifications, log output, or example credentials. Outside coordination and third-party access require the appropriate authorization.
 
 ## 3. Notifications and durable work
@@ -72,9 +70,17 @@ Maintain the app’s [portable setup](docs/PORTABILITY.md). A release includes a
 
 1. Run `node --test` and `node scripts/dev.mjs`. Open the app from Apps, refresh a nested route, and try live API contracts, ideas, notification preferences, lifecycle and recovery. Use a sandbox stack or mocks for cloud-only dependencies.
 2. For each releasable change, increase the version and add `releases/<version>.json`. Preserve prior files. If dependencies exist, install from the app-local lockfile. Run `python3 scripts/app.py build <id>` and review the app-only template at `.build/apps/<id>/stack.json`.
-3. Deploy just the app with `AWS_PROFILE=meridian-deploy AWS_REGION=us-east-1 python3 scripts/app.py deploy <id>`. With AWS Core, upload the two app build artifacts, deploy only `wehrion-app-<id>`, and register it using the same versioned deployment contract. If the CLI is authenticated, the command automates the whole release. See the current details and releases from the app card in Root.
+3. Deploy just the app with `AWS_PROFILE=meridian-deploy AWS_REGION=us-east-1 python3 scripts/app.py deploy <id>`. With AWS Core, upload the generated app release artifacts, deploy only `wehrion-app-<id>`, and register it using the same versioned deployment contract. If the CLI is authenticated, the command automates the whole release. See the current details and releases from the app card in Root.
 4. The release bundle is retained privately under `apps/<id>/releases/<version>/`. Redeploys with identical contents are safe. For rollback, select a compatible previous archive and template, check required data migrations, and publish a new release record describing the reversal. Never overwrite the historical release or assume a code rollback can reverse a destructive data migration.
+
+### App release checklist
+
+- [ ] The app opens from Root and its main workflow works. App code, state, infrastructure, and dependencies have clear ownership.
+- [ ] The manifest has a deliberate review of APIs, notifications, and dashboard widgets. Any live integrations work through Root, proposals are concrete, and empty proposal categories have a documented reason.
+- [ ] The portable bundle builds from its declared source files and can be reviewed without sharing secrets, personal data, or the author’s provider resources.
+- [ ] The release record, AWS inventory, pause and resume behavior, and removal plan reflect the shipped app.
+- [ ] When deployment was requested, the separate app stack is deployed and the app is registered. Report the live URL and distinguish verified behavior from provider setup or live checks that still need the user.
 
 ### AWS Core only
 
-Use the same app artifact and registration contract when working through the AWS Core connection. Build the isolated app locally and use the app’s `.build/apps/<id>/` output. Read the Root stack’s `WorkspaceApiId`, `WorkspaceUrl`, `WorkspaceTable`, and `DeployBucket` stack parameter. Upload the app archive and stack template to its private release prefix. Deploy the separate stack with `CodeBucket`, `CodeKey`, `RootOrigin`, and `RootApiId`, keeping the `WehrionAppId=<id>` stack tag. Read its Lambda and role ARNs from the stack outputs and inventory the app stack resources. Inspect `scripts/app.py` for the registry payload format: the Root table item is `pk=wehrion-platform`, `sk=apps#<id>`, with the validated manifest, app stack identity and resources, Lambda ARN, execution role ARN, and optional worker service role ARNs. Preserve the separate lifecycle and user-settings records. Prefer the automated deployment command whenever the AWS profile is available.
+Use the same app artifact and registration contract when working through the AWS Core connection. Build the isolated app locally and use the app’s `.build/apps/<id>/` output. Read the Root stack’s `WorkspaceApiId`, `WorkspaceUrl`, `WorkspaceTable`, and `DeployBucket` stack parameter. Upload the app archive, stack template, release record, and portable bundle to its private release prefix. Deploy the separate stack with `CodeBucket`, `CodeKey`, `RootOrigin`, and `RootApiId`, keeping the `WehrionAppId=<id>` stack tag. Read its Lambda and role ARNs from the stack outputs and inventory the app stack resources. Inspect `scripts/app.py` for the registry payload format: the Root table item is `pk=wehrion-platform`, `sk=apps#<id>`, with the validated manifest, app stack identity and resources, Lambda ARN, execution role ARN, optional worker service role ARNs, and the portable bundle object key. Preserve the separate lifecycle and user-settings records. Prefer the automated deployment command whenever the AWS profile is available.

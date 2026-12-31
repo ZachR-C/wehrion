@@ -18,14 +18,13 @@ flowchart LR
 - **APIs** let apps share capabilities by name and version. **API ideas** record possible connections and modifiers before they’re implemented.
 - **Notifications** from any app appear across Root and app pages. You can toggle them by app or type, and save notification ideas for later.
 - **App details** shows AWS resources, release notes, settings, and the app’s pause and removal procedures.
-
 - **Dashboard widgets** render app-owned summaries, links, and metrics. **Portable app bundles** let another workspace review and install an app with its own provider settings.
 
 ## Build your first app
 
 Open this repository in Codex, Claude Code, or another coding agent and give it this prompt:
 
-> Read `AGENTS.md` and `BUILD-AN-APP.md`. Build [describe the app] as a standalone Wehrion app. Keep its code and AWS resources isolated, document its APIs and notification ideas, test it locally, and prepare an app-only deployment.
+> Follow `AGENTS.md` and `BUILD-AN-APP.md`. Build [describe what the app should do] as a standalone Wehrion app and deploy it to my workspace.
 
 [Step-by-step agent guide](docs/AI-QUICKSTART.md) · [Quick Capture example](apps/quick-capture/APP.md)
 
