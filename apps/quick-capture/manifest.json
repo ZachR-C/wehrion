@@ -1,0 +1,91 @@
+{
+  "contract": 1,
+  "id": "quick-capture",
+  "title": "Quick Capture",
+  "summary": "Turn lines of text into a Markdown checklist.",
+  "icon": "bolt",
+  "version": "1.1.0",
+  "functions": [
+    "Format text into a checklist",
+    "Save the checklist to Root Notes"
+  ],
+  "goals": [
+    "Consider importing checklists from other apps."
+  ],
+  "workflow": [
+    "Enter one item per line.",
+    "Format the checklist, then copy it or save it to Notes."
+  ],
+  "operations": {
+    "format": {
+      "version": 1,
+      "summary": "Convert plain text lines to unchecked Markdown tasks.",
+      "shared": true,
+      "input": {
+        "text": {
+          "type": "string",
+          "required": true,
+          "maxLength": 12000
+        }
+      },
+      "output": {
+        "markdown": {
+          "type": "string"
+        },
+        "items": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "uses": [],
+  "apiIdeas": [
+    {
+      "name": "Extract open tasks",
+      "description": "Return unchecked tasks from existing Markdown.",
+      "modifiers": "option to retain the original order or include line numbers"
+    }
+  ],
+  "notifications": {
+    "formatted": {
+      "title": "Checklist ready",
+      "summary": "A checklist has been formatted.",
+      "defaultEnabled": false
+    }
+  },
+  "notificationIdeas": [
+    {
+      "name": "Imported checklist ready",
+      "description": "Notify when an import from another app completes.",
+      "modifiers": "minimum number of tasks"
+    }
+  ],
+  "lifecycle": {
+    "mode": "on-demand",
+    "behavior": "Pause closes the launcher and rejects new calls. Existing requests can finish.",
+    "retained": "Saved Notes remain in Root.",
+    "residualCosts": "CloudWatch logs retain for 14 days and deployment archives for 30 days."
+  },
+  "widget": {
+    "id": "quick-capture",
+    "title": "Quick Capture",
+    "text": "Format a checklist"
+  },
+  "removal": {
+    "inventory": [
+      "AWS stack wehrion-app-quick-capture and its Lambda, role and log group.",
+      "Deployment bucket prefix apps/quick-capture/ with private release artifacts.",
+      "Root registration and app-scoped controls, ideas, notifications, and widget settings."
+    ],
+    "external": [],
+    "shared": [
+      "Root Notes saved by users are user-owned documents. Preserve them unless their removal is separately authorized.",
+      "The Root stack, Root data table, and deployment bucket are shared. Remove only this app\u2019s records or prefix."
+    ],
+    "procedure": [
+      "Review currently installed API consumers.",
+      "Pause and verify there are no jobs, schedules, imports, or webhooks.",
+      "Preview app-owned resources and records, get destructive confirmation if needed, then follow REMOVE.md."
+    ]
+  }
+}

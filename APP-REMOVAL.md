@@ -1,0 +1,17 @@
+# Remove one Wehrion app
+
+Deletion is an operator workflow. Root exposes the app’s removal information in **Apps → App details → Removal**. An authorized agent follows the app’s own `REMOVE.md`. Archive organizes the launcher and pause blocks operations or stops the documented workload. Neither removes the app.
+
+## Maintain the inventory on every app change
+
+Record app-owned resources by provider, account/project, region, stack, service type and physical identifier or deterministic name, including exclusive buckets and object prefixes, IAM roles, jobs, queues, databases, logs, backups, secrets, scheduled triggers, DNS, pipelines, credentials, webhooks, deployments, and billing subscriptions. Include GitHub, GCP, SaaS and other external resources when present. Record data ownership, exports, dependencies, deletion protection, and what is retained. Never put secrets in the inventory.
+
+List every app-to-platform connection and lookup key: deployed manifest, UI package, widget ID, service role, app’s registry entry, release artifact prefix, Root ideas and notification settings, emitted notifications, and both inbound and outbound APIs. For shared resources, document the exact app-owned row, prefix, project member, or integration to remove. Preserve other tenants, Root and user-owned records. Where attribution is ambiguous, obtain explicit approval before expanding scope.
+
+## Operator sequence
+
+1. Read the app’s current manifest and runbook, enumerate actual tagged resources and external links, and run `AWS_PROFILE=meridian-deploy AWS_REGION=us-east-1 python3 scripts/remove-app.py <id>` for an AWS plan. Reconcile drift with the runbook and identify consumers from the deployed registry. Preserve or export app data if requested and record what is intended to be deleted. Check account and region.
+2. Coordinate removal of inbound dependencies before deleting the provider. For any actual change to another app, obtain authorization and publish its own app release. Pause the target, stop its independent triggers, drain/cancel jobs, and revoke outside connections according to its runbook. Do not interrupt Root or other apps.
+3. After authorization for the irreversible scope, remove app-owned resources and third-party integrations. Empty only exclusive app buckets or confirmed app-owned prefixes and versions. Handle object locks, backups, retention, recovery windows, and subscriptions explicitly. Disable only app-owned permissions and hooks. An external service’s delayed deletion must be reported as pending.
+4. Once the target’s app-specific prerequisites are verified, use `python3 scripts/remove-app.py <id> --apply <id>` for simple standalone stacks. The command refuses other consumers, external connections, app-owned buckets, and retained resources because those need individual handling and ownership verification. For those apps, follow the exact handoff/cleanup path in their runbook and apply the same scoped cleanup manually where needed. Do not edit the runbook just to pass the command’s checks.
+5. Verify stack/resource absence, exclusive artifact prefix, registration, widget references, idea and notification records, provider webhooks, and external charges. Remove only `apps/<id>/` and its generated build artifacts after verification if the user authorized source deletion. Report any backups or retention windows still pending. Verify Root and at least one unaffected app if available.

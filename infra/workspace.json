@@ -1,0 +1,714 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Meridian private workspace. On-demand AWS services.",
+  "Parameters": {
+    "DeployBucket": {
+      "Type": "String",
+      "MinLength": 3
+    },
+    "CoreCodeKey": {
+      "Type": "String",
+      "MinLength": 1
+    },
+    "DomainSuffix": {
+      "Type": "String",
+      "AllowedPattern": "[a-z0-9]{6,16}",
+      "Description": "Stable unique suffix for the Cognito sign-in domain"
+    },
+    "DomainName": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "([A-Za-z0-9-]+[.])+[A-Za-z0-9-]+|^$"
+    },
+    "CertificateArn": {
+      "Type": "String",
+      "AllowedPattern": "^$|^arn:aws[a-zA-Z-]*:acm:[a-z0-9-]+:[0-9]{12}:certificate/.+$"
+    },
+    "DomainMode": {
+      "Type": "String",
+      "Default": "active",
+      "AllowedValues": [
+        "stage",
+        "active"
+      ]
+    }
+  },
+  "Rules": {
+    "CustomDomainRequiresCertificate": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Or": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "DomainName"
+                  },
+                  ""
+                ]
+              },
+              {
+                "Fn::Not": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "CertificateArn"
+                      },
+                      ""
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "A custom domain needs an ACM certificate in the deployment region."
+        }
+      ]
+    }
+  },
+  "Conditions": {
+    "CustomDomain": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "DomainName"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "Cutover": {
+      "Fn::And": [
+        {
+          "Condition": "CustomDomain"
+        },
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "DomainMode"
+            },
+            "active"
+          ]
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "Api": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        },
+        "ProtocolType": "HTTP",
+        "DisableExecuteApiEndpoint": {
+          "Fn::If": [
+            "Cutover",
+            true,
+            false
+          ]
+        }
+      }
+    },
+    "Stage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "DependsOn": "Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "StageName": "$default",
+        "AutoDeploy": true,
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 24,
+          "ThrottlingRateLimit": 12
+        }
+      }
+    },
+    "Integration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::GetAtt": [
+            "Core",
+            "Arn"
+          ]
+        },
+        "IntegrationMethod": "POST",
+        "PayloadFormatVersion": "2.0",
+        "TimeoutInMillis": 20000
+      }
+    },
+    "Route": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "$default",
+        "Target": {
+          "Fn::Sub": "integrations/${Integration}"
+        }
+      }
+    },
+    "Permission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Core"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*"
+        }
+      }
+    },
+    "CustomEndpoint": {
+      "Type": "AWS::ApiGatewayV2::DomainName",
+      "Condition": "CustomDomain",
+      "Properties": {
+        "DomainName": {
+          "Ref": "DomainName"
+        },
+        "DomainNameConfigurations": [
+          {
+            "CertificateArn": {
+              "Ref": "CertificateArn"
+            },
+            "EndpointType": "REGIONAL",
+            "SecurityPolicy": "TLS_1_2"
+          }
+        ]
+      }
+    },
+    "Mapping": {
+      "Type": "AWS::ApiGatewayV2::ApiMapping",
+      "Condition": "CustomDomain",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "DomainName": {
+          "Ref": "CustomEndpoint"
+        },
+        "Stage": {
+          "Ref": "Stage"
+        }
+      }
+    },
+    "UserPool": {
+      "Type": "AWS::Cognito::UserPool",
+      "DeletionPolicy": "RetainExceptOnCreate",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "UserPoolName": {
+          "Ref": "AWS::StackName"
+        },
+        "UserPoolTier": "LITE",
+        "UsernameAttributes": [
+          "email"
+        ],
+        "AutoVerifiedAttributes": [
+          "email"
+        ],
+        "UsernameConfiguration": {
+          "CaseSensitive": false
+        },
+        "AdminCreateUserConfig": {
+          "AllowAdminCreateUserOnly": true
+        },
+        "AccountRecoverySetting": {
+          "RecoveryMechanisms": [
+            {
+              "Name": "verified_email",
+              "Priority": 1
+            }
+          ]
+        },
+        "MfaConfiguration": "ON",
+        "EnabledMfas": [
+          "SOFTWARE_TOKEN_MFA"
+        ],
+        "Policies": {
+          "PasswordPolicy": {
+            "MinimumLength": 14,
+            "RequireLowercase": true,
+            "RequireUppercase": true,
+            "RequireNumbers": true,
+            "RequireSymbols": true,
+            "TemporaryPasswordValidityDays": 7
+          }
+        }
+      }
+    },
+    "Admins": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "GroupName": "Administrators"
+      }
+    },
+    "CognitoDomain": {
+      "Type": "AWS::Cognito::UserPoolDomain",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "Domain": {
+          "Fn::Sub": "meridian-${AWS::AccountId}-${AWS::Region}-${DomainSuffix}"
+        },
+        "ManagedLoginVersion": 1
+      }
+    },
+    "UserClient": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "ClientName": "Meridian browser",
+        "GenerateSecret": false,
+        "AllowedOAuthFlowsUserPoolClient": true,
+        "AllowedOAuthFlows": [
+          "code"
+        ],
+        "AllowedOAuthScopes": [
+          "openid"
+        ],
+        "SupportedIdentityProviders": [
+          "COGNITO"
+        ],
+        "PreventUserExistenceErrors": "ENABLED",
+        "EnableTokenRevocation": true,
+        "ExplicitAuthFlows": [
+          "ALLOW_REFRESH_TOKEN_AUTH"
+        ],
+        "AccessTokenValidity": 60,
+        "IdTokenValidity": 60,
+        "RefreshTokenValidity": 1,
+        "TokenValidityUnits": {
+          "AccessToken": "minutes",
+          "IdToken": "minutes",
+          "RefreshToken": "hours"
+        },
+        "CallbackURLs": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::If": [
+                    "Cutover",
+                    {
+                      "Fn::Sub": "https://${DomainName}"
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "Api",
+                        "ApiEndpoint"
+                      ]
+                    }
+                  ]
+                },
+                "/auth/callback"
+              ]
+            ]
+          }
+        ],
+        "LogoutURLs": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::If": [
+                    "Cutover",
+                    {
+                      "Fn::Sub": "https://${DomainName}"
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "Api",
+                        "ApiEndpoint"
+                      ]
+                    }
+                  ]
+                },
+                "/"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "Data": {
+      "Type": "AWS::DynamoDB::Table",
+      "DeletionPolicy": "RetainExceptOnCreate",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "pk",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "sk",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "pk",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "sk",
+            "KeyType": "RANGE"
+          }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "expires",
+          "Enabled": true
+        }
+      }
+    },
+    "Artifacts": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "RetainExceptOnCreate",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "CorsConfiguration": {
+          "CorsRules": [
+            {
+              "AllowedHeaders": [
+                "*"
+              ],
+              "AllowedMethods": [
+                "PUT"
+              ],
+              "AllowedOrigins": [
+                {
+                  "Fn::If": [
+                    "Cutover",
+                    {
+                      "Fn::Sub": "https://${DomainName}"
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "Api",
+                        "ApiEndpoint"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "MaxAge": 300
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "CleanStagedUploads",
+              "Prefix": "staging/",
+              "Status": "Enabled",
+              "ExpirationInDays": 1,
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ArtifactPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "Artifacts"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "Artifacts",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "${Artifacts.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "CoreLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${AWS::StackName}-core"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "CoreRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "WorkspaceAccess",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-core:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:DeleteItem",
+                    "dynamodb:Query"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Data",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject",
+                    "s3:DeleteObject"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "${Artifacts.Arn}/files/*"
+                    },
+                    {
+                      "Fn::Sub": "${Artifacts.Arn}/staging/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "lambda:InvokeFunction",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:wehrion-app-*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/WehrionApp": "true"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Core": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": [
+        "CoreLogs"
+      ],
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${AWS::StackName}-core"
+        },
+        "Runtime": "nodejs22.x",
+        "Architectures": [
+          "arm64"
+        ],
+        "Handler": "server/index.handler",
+        "MemorySize": 128,
+        "Timeout": 18,
+        "Role": {
+          "Fn::GetAtt": [
+            "CoreRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "S3Bucket": {
+            "Ref": "DeployBucket"
+          },
+          "S3Key": {
+            "Ref": "CoreCodeKey"
+          }
+        },
+        "Environment": {
+          "Variables": {
+            "APP_ORIGIN": {
+              "Fn::If": [
+                "Cutover",
+                {
+                  "Fn::Sub": "https://${DomainName}"
+                },
+                {
+                  "Fn::GetAtt": [
+                    "Api",
+                    "ApiEndpoint"
+                  ]
+                }
+              ]
+            },
+            "COGNITO_HOST": {
+              "Fn::Sub": "https://${CognitoDomain}.auth.${AWS::Region}.amazoncognito.com"
+            },
+            "USER_POOL": {
+              "Ref": "UserPool"
+            },
+            "USER_CLIENT": {
+              "Ref": "UserClient"
+            },
+            "WORKSPACE_TABLE": {
+              "Ref": "Data"
+            },
+            "ARTIFACT_BUCKET": {
+              "Ref": "Artifacts"
+            }
+          }
+        }
+      }
+    },
+    "AppServiceRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "POST /api/platform/service/{app}",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Sub": "integrations/${Integration}"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "WorkspaceUrl": {
+      "Value": {
+        "Fn::If": [
+          "Cutover",
+          {
+            "Fn::Sub": "https://${DomainName}"
+          },
+          {
+            "Fn::GetAtt": [
+              "Api",
+              "ApiEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    "UserPoolId": {
+      "Value": {
+        "Ref": "UserPool"
+      }
+    },
+    "ArtifactBucket": {
+      "Value": {
+        "Ref": "Artifacts"
+      }
+    },
+    "RegionalDnsTarget": {
+      "Condition": "CustomDomain",
+      "Value": {
+        "Fn::GetAtt": [
+          "CustomEndpoint",
+          "RegionalDomainName"
+        ]
+      }
+    },
+    "RegionalDnsZone": {
+      "Condition": "CustomDomain",
+      "Value": {
+        "Fn::GetAtt": [
+          "CustomEndpoint",
+          "RegionalHostedZoneId"
+        ]
+      }
+    },
+    "WorkspaceTable": {
+      "Value": {
+        "Ref": "Data"
+      }
+    },
+    "WorkspaceApiId": {
+      "Value": {
+        "Ref": "Api"
+      }
+    }
+  }
+}

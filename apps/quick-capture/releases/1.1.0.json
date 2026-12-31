@@ -1,0 +1,1 @@
+{"version":"1.1.0","date":"2026-12-30","summary":"Moved Quick Capture into its own deployable app.","changes":["Published format@1 for other apps.","Added an optional checklist-ready notification.","Documented lifecycle and proposals."]}
