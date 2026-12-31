@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, stat, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { workspace, HttpError } from '../server/core.mjs';
 import { localCatalog } from '../server/installed-apps.mjs';
 
@@ -76,6 +78,16 @@ const handler = workspace({
       await unlink(file(id));
     },
   },
+  portable: {
+    async download(id) {
+      const target = file(id + '-portable-review.json');
+      await promisify(execFile)('python3', [
+        fileURLToPath(new URL('./portable.py', import.meta.url)),
+        'export', id, '--output', fileURLToPath(target),
+      ]);
+      return { body: await readFile(target, 'utf8') };
+    },
+  },
   async invoke(app, event) {
     if (event.kind === 'asset') {
       const value = await readFile(new URL('../apps/' + app.id + '/web/' + event.asset, import.meta.url), 'utf8').catch((error) => {
@@ -83,6 +95,10 @@ const handler = workspace({
         return null;
       });
       return value === null ? { missing: true } : { asset: value };
+    }
+    if (event.kind === 'widget') {
+      const { renderWidget } = await import(new URL('../apps/' + app.id + '/backend/widgets.mjs', import.meta.url));
+      return renderWidget(event);
     }
     const { handler } = await import(new URL('../apps/' + app.id + '/backend/index.mjs', import.meta.url));
     return handler(event);

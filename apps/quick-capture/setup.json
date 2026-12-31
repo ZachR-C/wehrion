@@ -1,0 +1,8 @@
+{
+  "contract": 1,
+  "summary": "Quick Capture runs in the destination Wehrion account and needs no API keys or third-party accounts.",
+  "steps": ["Choose an authenticated AWS profile for your Wehrion workspace.", "Review the source, then run the installer. Open Quick Capture from Apps."],
+  "resources": ["A dedicated on-demand Lambda", "A scoped Lambda execution role", "A CloudWatch log group", "A release prefix in the destination workspace’s deployment bucket"],
+  "fields": [],
+  "files": ["backend/index.mjs", "backend/widgets.mjs", "web/index.mjs"]
+}

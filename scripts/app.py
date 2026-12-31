@@ -2,12 +2,16 @@
 """Build and deploy one app without updating the Root stack."""
 import argparse
 import hashlib
+import getpass
 import io
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+
+from portable import export_bundle, read_json, require, setup_for
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,7 +52,10 @@ def manifest_for(app_id):
     """
     return json.loads(sh("node", "--input-type=module", "-e", source, app_id))
 
-def generate(app_id, directory, manifest, aws_config):
+def setup_name(field):
+    return "Setup" + "".join(part.capitalize() for part in field["id"].split("-"))
+
+def generate(app_id, directory, manifest, aws_config, setup):
     template = {
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": "Standalone Wehrion app " + app_id,
@@ -91,6 +98,27 @@ def generate(app_id, directory, manifest, aws_config):
             raise SystemExit("serviceRoles must name up to eight unique execution roles owned by this app")
         template["Outputs"][f"ServiceRole{index + 1}Arn"] = {"Value": attr(logical, "Arn")}
 
+    function_properties = template["Resources"]["AppFunction"]["Properties"]
+    env = function_properties["Environment"]["Variables"]
+    role_statements = template["Resources"]["AppRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+    for field in setup["fields"]:
+        logical = setup_name(field)
+        env_key = "WEHRION_INPUT_" + field["id"].replace("-", "_").upper()
+        require(env_key not in env and env_key + "_ARN" not in env and logical not in template["Parameters"] and logical not in template["Resources"],
+                "Setup field collides with another app resource or environment setting.")
+        if field["type"] == "text":
+            template["Parameters"][logical] = {"Type": "String", "MaxLength": 1000}
+            if not field["required"]:
+                template["Parameters"][logical]["Default"] = ""
+            env[env_key] = ref(logical)
+        else:
+            template["Resources"][logical] = {"Type": "AWS::SecretsManager::Secret", "Properties": {
+                "Name": sub("${AWS::StackName}/setup/" + field["id"]),
+                "Description": "Wehrion app installation credential: " + field["label"][:150],
+            }}
+            env[env_key + "_ARN"] = ref(logical)
+            role_statements.append({"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": ref(logical)})
+
     backend = directory / "backend"
     if (backend / "package-lock.json").is_file() and not (backend / "node_modules").is_dir():
         raise SystemExit("Run npm ci --omit=dev in " + str(backend))
@@ -126,8 +154,10 @@ def generate(app_id, directory, manifest, aws_config):
     (build / "stack.json").write_text(template_text)
     (build / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (build / "app.zip").write_bytes(code.getvalue())
+    portable = export_bundle(directory, manifest, setup)
+    (build / "app.wehrion.json").write_bytes(portable)
     descriptor = json.dumps(manifest, sort_keys=True).encode()
-    release = hashlib.sha256(code.getvalue() + template_text.encode() + descriptor).hexdigest()
+    release = hashlib.sha256(code.getvalue() + template_text.encode() + descriptor + portable).hexdigest()
     return build, release
 
 def console_url(kind, physical, region):
@@ -147,6 +177,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "deploy"])
     parser.add_argument("id")
+    parser.add_argument("--settings", type=Path, help="JSON with declared, non-secret installation values")
+    parser.add_argument("--configure", action="store_true", help="Prompt for replacement provider credentials")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", args.id) or len(args.id) > 32:
         parser.error("invalid app ID")
@@ -157,7 +189,8 @@ def main():
     backend_config = app_dir / "aws.json"
     manifest = manifest_for(args.id)
     config = json.loads(backend_config.read_text()) if backend_config.exists() else {}
-    build, digest = generate(args.id, app_dir, manifest, config)
+    setup = setup_for(read_json(app_dir / "setup.json"))
+    build, digest = generate(args.id, app_dir, manifest, config, setup)
     print(build, flush=True)
     if args.command == "build":
         return
@@ -175,6 +208,53 @@ def main():
     table = root_outputs.get("WorkspaceTable") or aws(
         "cloudformation", "describe-stack-resource", "--stack-name", root_stack, "--logical-resource-id", "Data",
         "--query", "StackResourceDetail.PhysicalResourceId", "--output", "text").strip()
+    for connection in manifest.get("uses", []):
+        app_name, endpoint = connection.split("/", 1)
+        operation, version = endpoint.split("@", 1)
+        key = json.dumps({"pk": {"S": "wehrion-platform"}, "sk": {"S": "apps#" + app_name}})
+        provider = json.loads(aws("dynamodb", "get-item", "--table-name", table, "--key", key,
+                                  "--consistent-read", "--output", "json") or "{}")
+        operations = provider.get("Item", {}).get("manifest", {}).get("M", {}).get("operations", {}).get("M", {})
+        spec = operations.get(operation, {}).get("M", {})
+        require(spec.get("shared", {}).get("BOOL") and spec.get("version", {}).get("N") == version,
+                "The destination workspace needs a compatible provider for " + connection)
+    installed_status = subprocess.run(
+        ["aws", "--region", region, "--no-cli-pager", "cloudformation", "describe-stacks", "--stack-name", stack, "--output", "json"],
+        capture_output=True, text=True,
+    )
+    if installed_status.returncode and "does not exist" not in installed_status.stderr:
+        raise SystemExit(installed_status.stderr.strip())
+    existing_stack = not installed_status.returncode
+    provided = read_json(args.settings) if args.settings else {}
+    text_fields = {field["id"] for field in setup["fields"] if field["type"] == "text"}
+    require(isinstance(provided, dict) and all(name in text_fields and isinstance(value, str) and len(value) <= 1000
+            for name, value in provided.items()), "Supply only declared non-secret setup values.")
+    parameters, secrets = [], {}
+    for field in setup["fields"]:
+        name = field["id"]
+        if field["type"] == "text":
+            value = provided.get(name, "").strip()
+            if not value and field["required"] and (args.settings or not existing_stack):
+                value = input(field["label"] + ": ").strip()
+                require(value and len(value) <= 1000, "A valid required value is needed.")
+            if value or args.settings:
+                parameters.append(setup_name(field) + "=" + value)
+            continue
+        secret_name = stack + "/setup/" + name
+        has_value = False
+        if existing_stack and not args.configure:
+            current = subprocess.run(["aws", "--region", region, "--no-cli-pager", "secretsmanager", "describe-secret",
+                                      "--secret-id", secret_name, "--output", "json"], capture_output=True, text=True)
+            if not current.returncode:
+                has_value = any("AWSCURRENT" in labels for labels in json.loads(current.stdout).get("VersionIdsToStages", {}).values())
+            elif "ResourceNotFoundException" not in current.stderr:
+                raise SystemExit(current.stderr.strip())
+        if has_value or (existing_stack and not args.configure and not field["required"]):
+            continue
+        value = getpass.getpass(field["label"] + " (hidden; Enter skips optional values): ")
+        require(value or not field["required"], "Required credential is missing.")
+        if value:
+            secrets[secret_name] = value
     prefix = f"apps/{args.id}/releases/{manifest['version']}/"
     marker = prefix + "release.json"
     control_key = json.dumps({"pk": {"S": "wehrion-platform"}, "sk": {"S": "app-control#" + args.id}})
@@ -190,14 +270,25 @@ def main():
             raise SystemExit("This release is already published. Increment the app version and add a release entry.")
     code_key = prefix + "app-" + digest[:24] + ".zip"
     (build / "release.json").write_text(json.dumps({"digest": digest, "manifest": manifest}, indent=2))
-    for source, destination in [("app.zip", code_key), ("stack.json", prefix + "stack.json"), ("release.json", marker)]:
+    for source, destination in [("app.zip", code_key), ("stack.json", prefix + "stack.json"), ("release.json", marker), ("app.wehrion.json", prefix + "app.wehrion.json")]:
         aws("s3", "cp", str(build / source), f"s3://{bucket}/{destination}", "--only-show-errors")
     print("Deploying " + stack, flush=True)
     print(aws("cloudformation", "deploy", "--stack-name", stack, "--template-file", str(build / "stack.json"),
               "--capabilities", "CAPABILITY_IAM", "--no-fail-on-empty-changeset",
               "--tags", "WehrionAppId=" + args.id,
               "--parameter-overrides", "CodeBucket=" + bucket, "CodeKey=" + code_key,
-              "RootApiId=" + api_id, "RootOrigin=" + root_outputs["WorkspaceUrl"]))
+              "RootApiId=" + api_id, "RootOrigin=" + root_outputs["WorkspaceUrl"], *parameters))
+    if secrets:
+        with tempfile.TemporaryDirectory(prefix="wehrion-secrets-") as directory:
+            secret_file = Path(directory) / "secret"
+            for name, value in secrets.items():
+                secret_file.write_text(value)
+                secret_file.chmod(0o600)
+                try:
+                    aws("secretsmanager", "put-secret-value", "--secret-id", name,
+                        "--secret-string", "file://" + str(secret_file))
+                finally:
+                    secret_file.unlink()
     installed = json.loads(aws("cloudformation", "describe-stacks", "--stack-name", stack, "--output", "json"))["Stacks"][0]
     outputs = {row["OutputKey"]: row["OutputValue"] for row in installed["Outputs"]}
     resources = json.loads(aws("cloudformation", "list-stack-resources", "--stack-name", stack,
@@ -216,6 +307,7 @@ def main():
     item = {
         "pk": "wehrion-platform", "sk": "apps#" + args.id, "id": args.id, "manifest": manifest,
         "stack": stack, "stackUrl": f"https://{region}.console.aws.amazon.com/cloudformation/home?region={region}#/stacks/stackinfo?stackId={installed['StackId']}",
+        "portableKey": prefix + "app.wehrion.json",
         "resources": inventory, "functionArn": outputs["FunctionArn"], "roleArn": outputs["RoleArn"],
         "serviceRoleArns": [arn for name, arn in outputs.items() if re.fullmatch(r"ServiceRole[1-8]Arn", name)],
         "region": region, "version": 1,

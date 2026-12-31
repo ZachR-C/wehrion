@@ -6,7 +6,7 @@ Deletion is an operator workflow. Root exposes the app’s removal information i
 
 Record app-owned resources by provider, account/project, region, stack, service type and physical identifier or deterministic name, including exclusive buckets and object prefixes, IAM roles, jobs, queues, databases, logs, backups, secrets, scheduled triggers, DNS, pipelines, credentials, webhooks, deployments, and billing subscriptions. Include GitHub, GCP, SaaS and other external resources when present. Record data ownership, exports, dependencies, deletion protection, and what is retained. Never put secrets in the inventory.
 
-List every app-to-platform connection and lookup key: deployed manifest, UI package, widget ID, service role, app’s registry entry, release artifact prefix, Root ideas and notification settings, emitted notifications, and both inbound and outbound APIs. For shared resources, document the exact app-owned row, prefix, project member, or integration to remove. Preserve other tenants, Root and user-owned records. Where attribution is ambiguous, obtain explicit approval before expanding scope.
+List every app-to-platform connection and lookup key: deployed manifest, UI package, widget IDs and per-user configuration, portable bundles and setup-owned secrets, service role, app’s registry entry, release artifact prefix, Root ideas and notification settings, emitted notifications, and both inbound and outbound APIs. For shared resources, document the exact app-owned row, prefix, project member, or integration to remove. Preserve other tenants, Root and user-owned records. Where attribution is ambiguous, obtain explicit approval before expanding scope.
 
 ## Operator sequence
 

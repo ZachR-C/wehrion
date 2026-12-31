@@ -19,6 +19,8 @@ flowchart LR
 - **Notifications** from any app appear across Root and app pages. You can toggle them by app or type, and save notification ideas for later.
 - **App details** shows AWS resources, release notes, settings, and the app’s pause and removal procedures.
 
+- **Dashboard widgets** render app-owned summaries, links, and metrics. **Portable app bundles** let another workspace review and install an app with its own provider settings.
+
 ## Build your first app
 
 Open this repository in Codex, Claude Code, or another coding agent and give it this prompt:
@@ -35,6 +37,8 @@ Open this repository in Codex, Claude Code, or another coding agent and give it 
 | [Architecture and goals](docs/ARCHITECTURE.md) | What belongs in Root, what belongs in an app, and how AWS fits together |
 | [API and notification connections](docs/CONNECTIONS.md) | Cross-app capabilities, ideas, preferences, and background work |
 | [App-building contract](BUILD-AN-APP.md) | File layout, manifest fields, lifecycle rules, and releases |
+| [Dashboard widgets](docs/WIDGETS.md) | App-owned cards, ideas, settings, and deep links |
+| [Import and export](docs/PORTABILITY.md) | Sharing releases and setting up destination accounts |
 | [AWS operations](docs/OPERATIONS.md) | Local preview, testing, AWS deployment, and domain configuration |
 | [Remove an app](APP-REMOVAL.md) | Ownership, dependent apps, third-party cleanup, and verification |
 

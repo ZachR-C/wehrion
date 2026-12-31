@@ -5,6 +5,7 @@ const validPath = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(mjs|js|css|json)$/;
 
 export async function handler(event) {
   if (event.contract !== 1) return { error: 'Unsupported platform contract.' };
+  if (event.kind === 'widget') return (await import('./backend/widgets.mjs')).renderWidget(event);
   if (event.kind !== 'asset') return appHandler(event);
   if (!validPath.test(event.asset)) return { missing: true };
   try {

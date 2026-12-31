@@ -4,7 +4,7 @@
   "title": "Quick Capture",
   "summary": "Turn lines of text into a Markdown checklist.",
   "icon": "bolt",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "functions": [
     "Format text into a checklist",
     "Save the checklist to Root Notes"
@@ -64,7 +64,7 @@
     "mode": "on-demand",
     "behavior": "Pause closes the launcher and rejects new calls. Existing requests can finish.",
     "retained": "Saved Notes remain in Root.",
-    "residualCosts": "CloudWatch logs retain for 14 days and deployment archives for 30 days."
+    "residualCosts": "CloudWatch logs retain for 14 days. Private release archives occupy S3 storage until removed."
   },
   "widget": {
     "id": "quick-capture",
@@ -87,5 +87,28 @@
       "Pause and verify there are no jobs, schedules, imports, or webhooks.",
       "Preview app-owned resources and records, get destructive confirmation if needed, then follow REMOVE.md."
     ]
-  }
+  },
+  "widgets": [
+    {
+      "id": "checklist",
+      "title": "Checklist shortcuts",
+      "fields": [
+        {
+          "id": "mode",
+          "label": "Suggestions",
+          "options": [
+            "Personal",
+            "Work"
+          ]
+        }
+      ]
+    }
+  ],
+  "widgetIdeas": [
+    {
+      "name": "Recent checklists",
+      "description": "Show recently saved checklists with a link to each document.",
+      "modifiers": "Number of results and optional topic filter."
+    }
+  ]
 }

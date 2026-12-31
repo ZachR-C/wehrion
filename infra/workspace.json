@@ -569,6 +569,13 @@
                       "aws:ResourceTag/WehrionApp": "true"
                     }
                   }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::${DeployBucket}/apps/*/releases/*/app.wehrion.json"
+                  }
                 }
               ]
             }
@@ -636,6 +643,9 @@
             },
             "ARTIFACT_BUCKET": {
               "Ref": "Artifacts"
+            },
+            "DEPLOY_BUCKET": {
+              "Ref": "DeployBucket"
             }
           }
         }

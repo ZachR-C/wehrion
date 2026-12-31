@@ -71,11 +71,11 @@ def main():
     def scoped_records():
         values = json.dumps({":control": {"S": "app-control#" + app_id}, ":registration": {"S": "apps#" + app_id},
             ":ideas": {"S": "app-ideas#" + app_id}, ":settings": {"S": "app-notification-settings#" + app_id},
-            ":inbox": {"S": "app-notifications#" + app_id + ":"}, ":dashboard": {"S": "settings#dashboard"}})
+            ":inbox": {"S": "app-notifications#" + app_id + ":"}, ":widget": {"S": "app-widget-settings#" + app_id + ":"}, ":dashboard": {"S": "settings#dashboard"}})
         return aws("dynamodb", "scan", "--table-name", table,
                    "--projection-expression", "pk, sk, widgets, #version",
                    "--expression-attribute-names", '{"#version":"version"}',
-                   "--filter-expression", "sk IN (:control, :registration, :ideas, :settings, :dashboard) OR begins_with(sk, :inbox)",
+                   "--filter-expression", "sk IN (:control, :registration, :ideas, :settings, :dashboard) OR begins_with(sk, :inbox) OR begins_with(sk, :widget)",
                    "--expression-attribute-values", values)["Items"]
 
     prefix = "apps/" + app_id + "/"
@@ -90,9 +90,12 @@ def main():
     if any(not artifact["Key"].startswith(prefix) for artifact in artifacts):
         raise SystemExit("Refusing an object outside this app's prefix.")
     widget_id = input_manifest.get("widget", {}).get("id")
+    def owns_widget(item):
+        saved_id = item.get("M", {}).get("id", {}).get("S", "")
+        return saved_id == widget_id or saved_id.startswith("app-" + app_id + "--")
+
     rows = [row for row in scoped_records() if row["sk"]["S"] != "settings#dashboard"
-            or any(item.get("M", {}).get("id", {}).get("S") == widget_id
-                   for item in row.get("widgets", {}).get("L", []))]
+            or any(owns_widget(item) for item in row.get("widgets", {}).get("L", []))]
     print(json.dumps({
         "app": app_id, "appStack": app_stack, "resources": [
             {k: row[k] for k in ("LogicalResourceId", "PhysicalResourceId", "ResourceType") if k in row} for row in resources],
@@ -124,7 +127,7 @@ def main():
         pk, sk = row["pk"]["S"], row["sk"]["S"]
         if sk == "settings#dashboard":
             widgets = row.get("widgets", {}).get("L", [])
-            kept = [item for item in widgets if item.get("M", {}).get("id", {}).get("S") != widget_id]
+            kept = [item for item in widgets if not owns_widget(item)]
             if len(kept) == len(widgets):
                 continue
             aws("dynamodb", "update-item", "--table-name", table, "--key", key(pk, sk),

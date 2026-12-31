@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './core.mjs';
+import { widgetView } from '../platform/widgets.mjs';
 
 export const platformOwner = 'wehrion-platform';
 const slug = '[a-z][a-z0-9-]*';
@@ -15,7 +16,7 @@ const relativeLink = (app, value) => {
     /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*\/?$/.test(value) ? value : base;
 };
 
-export function appPlatform({ store, catalog, invoke, local }) {
+export function appPlatform({ store, catalog, invoke, portable, local }) {
   async function app(id) {
     const installed = await catalog.get(id);
     if (!installed) throw new HttpError(404, 'App unavailable.');
@@ -30,9 +31,9 @@ export function appPlatform({ store, catalog, invoke, local }) {
   }
 
   async function apps() {
-    return Promise.all((await catalog.list()).map(async ({ id, manifest, resources, stack }) => {
+    return Promise.all((await catalog.list()).map(async ({ id, manifest, resources, stack, stackUrl, portableKey }) => {
       const state = await control(id);
-      return { id, manifest, resources, stack, archived: !!state?.archived, status: state?.status || 'active' };
+      return { id, manifest, resources, stack, stackUrl, downloadable: !!portableKey || !!local, archived: !!state?.archived, status: state?.status || 'active' };
     }));
   }
 
@@ -150,7 +151,42 @@ export function appPlatform({ store, catalog, invoke, local }) {
     throw new HttpError(400, 'Invalid app service request.');
   }
 
+  async function dashboardWidget(id, widgetId, user, method, body) {
+    const installed = await requireActive(id);
+    const definition = installed.manifest.widgets?.find((widget) => widget.id === widgetId);
+    if (!definition || (await control(id))?.archived) throw new HttpError(404, 'Widget unavailable.');
+    const key = id + ':' + widgetId;
+    const saved = await store.get(user, 'app-widget-settings', key);
+    const fields = definition.fields || [];
+    if (method === 'PUT') {
+      const values = Object.fromEntries(fields.map((field) => {
+        const value = detail(body?.[field.id], 120);
+        if (value && field.options && !field.options.includes(value)) throw new HttpError(400, 'Invalid widget setting.');
+        return [field.id, value];
+      }));
+      return (await store.save(user, 'app-widget-settings', { id: key, values }, saved?.version || 0)).values;
+    }
+    if (method !== 'GET') throw new HttpError(405, 'This widget action is unavailable.');
+    if (body === 'settings') return saved?.values || {};
+    const result = await invoke(installed, {
+      contract: 1, kind: 'widget', widget: widgetId, user, settings: saved?.values || {},
+    });
+    return widgetView(id, result);
+  }
+
+  async function download(id) {
+    const installed = await app(id);
+    if (!local && !installed.portableKey) throw new HttpError(404, 'No portable bundle for this release.');
+    const version = installed.manifest.version;
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new HttpError(404, 'No portable bundle for this release.');
+    return portable.download(id, version);
+  }
+
   async function admin(path, method, body, user) {
+    const widget = new RegExp('^/api/platform/apps/(' + slug + ')/widgets/(' + slug + ')(/settings)?$').exec(path);
+    if (widget && (method === 'GET' || (method === 'PUT' && widget[3]))) {
+      return dashboardWidget(widget[1], widget[2], user, method, widget[3] && method === 'GET' ? 'settings' : body);
+    }
     if (path === '/api/platform/apps' && method === 'GET') return apps();
     if (path === '/api/platform/notifications' && method === 'GET') {
       return (await store.list(user, 'app-notifications'))
@@ -197,7 +233,7 @@ export function appPlatform({ store, catalog, invoke, local }) {
         const name = detail(body.name, 120);
         const description = detail(body.description, 1600);
         const modifiers = detail(body.modifiers, 1000);
-        if (!name || !description || !['api', 'notification'].includes(body.kind)) throw new HttpError(400, 'Enter a name and description.');
+        if (!name || !description || !['api', 'notification', 'widget'].includes(body.kind)) throw new HttpError(400, 'Enter a name and description.');
         if (items.length >= 50) throw new HttpError(400, 'This app has reached its idea limit.');
         const next = [...items, { id: randomUUID(), kind: body.kind, name, description, modifiers }];
         await store.save(user, 'app-ideas', { id: appId, items: next }, current?.version || 0);
@@ -213,7 +249,7 @@ export function appPlatform({ store, catalog, invoke, local }) {
   }
 
   return {
-    admin, service, operation,
+    admin, service, operation, download,
     async asset(id, asset) {
       const installed = await requireActive(id);
       return invoke(installed, { contract: 1, kind: 'asset', asset });

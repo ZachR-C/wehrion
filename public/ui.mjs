@@ -45,7 +45,7 @@ export async function api(path, method = 'GET', body) {
     throw new Error('Session expired.');
   }
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'The request failed.');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'The request failed.'), { status: response.status });
   return data;
 }
 

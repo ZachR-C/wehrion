@@ -137,3 +137,33 @@ test('IAM service calls enforce app role ownership, permissions, version pins, a
   await platform.admin('/api/platform/read/' + messages[0].id, 'POST', {}, user);
   assert.deepEqual(await platform.admin('/api/platform/notifications', 'GET', null, user), []);
 });
+
+
+test('dashboard widgets invoke the app with user settings and reject outside links or paused reads', async () => {
+  const original = { ...example, manifest: { ...example.manifest, widgets: [{ id: 'checklist', title: 'List',
+    fields: [{ id: 'mode', label: 'Mode', options: ['Work', 'Personal'] }],
+  }] } };
+  let called;
+  const platform = appPlatform({
+    store: memoryStore(),
+    catalog: { get: async (id) => id === original.id ? original : null },
+    invoke: async (_app, event) => {
+      called = event;
+      return { blocks: [{ type: 'list', items: [
+        { title: 'Open app', href: '/apps/quick-capture/checklist' },
+        { title: 'Another app', href: '/apps/other' },
+        { title: 'External', href: 'https://example.test' },
+      ] }, { type: 'html', source: '<script>' }] };
+    },
+  });
+  const route = '/api/platform/apps/quick-capture/widgets/checklist';
+  await assert.rejects(platform.admin(route + '/settings', 'PUT', { mode: 'Invalid' }, user), { status: 400 });
+  await platform.admin(route + '/settings', 'PUT', { mode: 'Work', unexpected: 'discard' }, user);
+  const view = await platform.admin(route, 'GET', null, user);
+  assert.equal(called.user, user);
+  assert.deepEqual(called.settings, { mode: 'Work' });
+  assert.deepEqual(view.blocks[0].items.map(({ href }) => href), ['/apps/quick-capture/checklist', '', '']);
+  assert.equal(view.blocks.length, 1);
+  await platform.admin('/api/platform/apps/quick-capture/control', 'POST', { action: 'pause' }, user);
+  await assert.rejects(platform.admin(route, 'GET', null, user), { status: 423 });
+});

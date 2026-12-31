@@ -16,6 +16,7 @@ const assets = new Map([
   ['/assets/app.mjs', 'text/javascript; charset=utf-8'],
   ['/assets/ui.mjs', 'text/javascript; charset=utf-8'],
   ['/assets/theme.mjs', 'text/javascript; charset=utf-8'],
+  ['/assets/portability.mjs', 'text/javascript; charset=utf-8'],
   ['/assets/platform.mjs', 'text/javascript; charset=utf-8'],
   ['/assets/style.css', 'text/css; charset=utf-8'],
 ]);
@@ -178,6 +179,15 @@ export function workspace(services) {
     }
     if (method === 'GET' && assets.has(path)) return staticFile(path.slice('/assets/'.length), assets.get(path));
 
+    const bundle = /^\/api\/platform\/apps\/([a-z][a-z0-9-]*)\/download$/.exec(path);
+    if (bundle && method === 'GET') {
+      const result = await platform.download(bundle[1]);
+      if (result.location) return redirect(result.location);
+      return { ...reply(200, result.body, 'application/json'), headers: {
+        'content-type': 'application/json',
+        'content-disposition': 'attachment; filename="' + bundle[1] + '.wehrion.json"',
+      }};
+    }
     if (path.startsWith('/api/platform/')) {
       return json(await platform.admin(path, method, method === 'GET' ? null : bodyOf(event), user));
     }

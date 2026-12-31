@@ -89,6 +89,17 @@ export function awsServices(env) {
         await s3.send(new DeleteObjectCommand({ Bucket, Key: `files/${user}/${id}` }));
       },
     },
+    portable: {
+      async download(id, version) {
+        const Key = `apps/${id}/releases/${version}/app.wehrion.json`;
+        const location = await getSignedUrl(s3, new GetObjectCommand({
+          Bucket: env.DEPLOY_BUCKET, Key,
+          ResponseContentDisposition: `attachment; filename="${id}-${version}.wehrion.json"`,
+          ResponseContentType: 'application/json',
+        }), { expiresIn: 60 });
+        return { location };
+      },
+    },
     async invoke(installed, event) {
       const response = await lambda.send(new InvokeCommand({
         FunctionName: installed.functionArn,

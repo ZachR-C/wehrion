@@ -160,6 +160,7 @@ function overview() {
     `<div class="widget-grid">${visible.map(({ id, wide }) => {
       const widget = widgets().find((entry) => entry.id === id);
       return `<section class="panel widget widget-${esc(id)} ${wide ? 'wide' : ''}"><header class="panel-title"><span class="tile-icon">${icon(widget.icon, 17)}</span><h3>${esc(widget.title)}</h3>
+        ${widget.settings ? iconButton('Configure ' + widget.title, widget.settings, 'sliders') : ''}
         ${widget.route ? `<a class="icon-button widget-link" href="${widget.route}" data-route aria-label="Open ${esc(widget.title)}">${icon('upRight', 16)}</a>` : ''}</header>
         <div class="widget-body">${widget.render()}</div></section>`;
     }).join('') || '<p class="empty-inline">Open Customize to show widgets.</p>'}</div>`;
@@ -212,7 +213,7 @@ function appsPage() {
       ? '<div id="app-root" class="app-surface"></div>' : '<p class="empty-inline">This app is paused. Manage it from Apps.</p>');
   }
   if (state.path !== '/apps') return heading('App unavailable', '', allApps);
-  return heading('Apps', '', button('API directory', 'platform-directory')) + platform.launcher();
+  return heading('Apps', '', button('API directory', 'platform-directory') + button('Import app', 'platform-import', 'plus', 'button primary')) + platform.launcher();
 }
 
 function render() {
@@ -220,6 +221,7 @@ function render() {
   shell();
   const pages = { '/': overview, '/calendar': calendarPage, '/notes': notesPage, '/library': libraryPage };
   main.innerHTML = (pages[state.path] || appsPage)();
+  platform.hydrateWidgets();
   const app = platform.appForPath(state.path);
   const root = document.querySelector('#app-root');
   if (app && root) platform.mount(app, root, state.path, {
@@ -424,7 +426,8 @@ async function action(name, target) {
   } else if (id === 'save-widgets') {
     target.disabled = true;
     try {
-      state.data.preferences = await api('preferences', 'PUT', { ...preferences(), widgets: state.draft });
+      state.data.preferences = await api('preferences', 'PUT', { ...preferences(), widgets: [...state.draft, ...preferences().widgets.filter((item) =>
+        !state.draft.some((visible) => visible.id === item.id))] });
       dialog.close();
       render();
       notify('Dashboard layout saved.');

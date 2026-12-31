@@ -27,6 +27,7 @@ for folder in ("server", "public", "node_modules"):
         if file.is_file() and not file.is_symlink() and ".DS_Store" not in file.parts
     )
 
+core_files.append((root / "platform/widgets.mjs", Path("platform/widgets.mjs")))
 bundle = [{**package("core", core_files), "parameter": "CoreCodeKey"}]
 (output / "workspace.json").write_text((root / "infra/workspace.json").read_text())
 (output / "bundle.json").write_text(json.dumps(bundle, indent=2) + "\n")

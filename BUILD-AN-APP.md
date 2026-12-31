@@ -2,7 +2,7 @@
 
 Open the **Personal Site** workspace in Codex. For a new chat, use:
 
-> Read AGENTS.md and BUILD-AN-APP.md. Build or update [describe the software] as a standalone Wehrion app. Keep app code and infrastructure inside its own directory and deploy only its app stack. Apply the API, notification, documentation, lifecycle, releases, and removal rules even where I haven’t specified them.
+> Read AGENTS.md and BUILD-AN-APP.md. Build or update [describe the software] as a standalone Wehrion app. Keep app code and infrastructure inside its own directory and deploy only its app stack. Apply the API, notification, documentation, widget, portability, lifecycle, releases, and removal rules even where I haven’t specified them.
 
 ## 1. Start inside one app
 
@@ -14,13 +14,14 @@ Run `python3 scripts/new-app.py <app-id> "App name"` for a new app. IDs are lowe
 | `backend/index.mjs` | Backend handler, with app modules and lockfiles beside it. |
 | `manifest.json` | Title, vision, functions, operations, declared consumers of other APIs, live notifications, both idea inventories, workflow, goals, lifecycle, release version, and app removal ownership. Root reads this data for the launcher and human details. |
 | `aws.json` | Optional AWS resources, scoped role permissions, environment references, and resource notes. |
+| `setup.json` | Required portable setup instructions, recipient input declarations, resource inventory, and source file allowlist. |
 | `APP.md` | Short guide for the next agent. Explain purpose, scope, file map, data model, integrations, workflows, costs, and what to work on next. |
 | `releases/<version>.json` | Date, summary, and concrete changes. Record API compatibility and migration or operational changes. |
 | `REMOVE.md` | Exact app-owned and shared resources, dependents, external services, and teardown and verification steps. Follow [APP-REMOVAL.md](APP-REMOVAL.md). |
 
 The launcher registers this data automatically. A module is loaded only when the administrator opens its app. Use `context.route` and `context.navigate('/settings')` for app-owned routes such as `/apps/<id>/settings`. Refreshing or bookmarking a nested route opens it. Use `context.stylesheet('app.css')` and scope selectors under your page’s own class. `context.signal` is aborted when the user leaves. Return a cleanup function when you register subscriptions or timers. Put sizable media and files in your app’s private storage and serve them through authorized short-lived URLs. Root’s data navigation, global notifications, and API button surround the app, while the app UI and backend are delivered by the app Lambda.
 
-**Apps** in Root opens the installed software. Its card menu exposes archive, settings, details, and lifecycle operations. Library links and downloads are a separate feature of Root. Declare an optional launcher widget in the manifest with the app ID, title, and short label. Root’s Customize dialog can show it.
+**Apps** in Root opens the installed software. Its card menu exposes archive, settings, details, and lifecycle operations. Library links and downloads are a separate feature of Root. Review dashboard widgets and widget ideas on every app change. Root’s Customize dialog installs declared widgets. Keep their read-only data logic inside the app. See [Dashboard widgets](docs/WIDGETS.md).
 
 ## 2. Declare APIs and keep an ideas list
 
@@ -66,6 +67,8 @@ Every app must select and explain one lifecycle mode:
 If managed verification fails, Root keeps traffic blocked and shows an attention state. A retry must be safe. Disabling Root traffic does not stop an app’s external producers or schedules. Document which ongoing jobs can still finish, where queues and data are preserved, and which storage, backups, DNS, logs, external subscriptions, or service minimums still accrue charges. Avoid deleting databases or buckets on pause. For any expensive external provider, document its own pause or spending controls. See [AWS Lambda concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html) and [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/).
 
 ## 5. Verify and release
+
+Maintain the app’s [portable setup](docs/PORTABILITY.md). A release includes a credential-free export so another workspace can provision its own resources and credentials.
 
 1. Run `node --test` and `node scripts/dev.mjs`. Open the app from Apps, refresh a nested route, and try live API contracts, ideas, notification preferences, lifecycle and recovery. Use a sandbox stack or mocks for cloud-only dependencies.
 2. For each releasable change, increase the version and add `releases/<version>.json`. Preserve prior files. If dependencies exist, install from the app-local lockfile. Run `python3 scripts/app.py build <id>` and review the app-only template at `.build/apps/<id>/stack.json`.

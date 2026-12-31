@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { widgetDefinition } from './widgets.mjs';
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const version = /^\d+\.\d+\.\d+$/;
@@ -39,6 +40,11 @@ export function readApp(directory, id, { allowDraft = false } = {}) {
     fail('invalid lifecycle plan or managed hooks');
   }
   if (manifest.widget && (manifest.widget.id !== id || ['activity', 'calendar', 'quick-actions', 'upcoming', 'recent-notes', 'library'].includes(id) || !nonempty(manifest.widget.title) || !nonempty(manifest.widget.text))) fail('invalid widget');
+  if (!Array.isArray(manifest.widgets) || manifest.widgets.length > 12 || !manifest.widgets.every(widgetDefinition) ||
+      new Set(manifest.widgets.map((widget) => widget.id)).size !== manifest.widgets.length ||
+      !ideas(manifest.widgetIdeas) ||
+      (!manifest.widgetIdeas.length && !nonempty(manifest.review?.noWidgetIdeasReason))) fail('declare widgets and review widget ideas');
+  if (manifest.widgets.length) readFileSync(new URL('backend/widgets.mjs', directory));
   const releases = readdirSync(new URL('releases/', directory))
     .filter((name) => /^\d+\.\d+\.\d+\.json$/.test(name))
     .map((name) => {
@@ -48,7 +54,7 @@ export function readApp(directory, id, { allowDraft = false } = {}) {
       return release;
     }).sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
   const publishable = [manifest.summary, lifecycle.behavior, lifecycle.retained, lifecycle.residualCosts,
-    ...removalFields(manifest.removal), manifest.review?.noApiIdeasReason, manifest.review?.noNotificationIdeasReason,
+    ...removalFields(manifest.removal), manifest.review?.noApiIdeasReason, manifest.review?.noNotificationIdeasReason, manifest.review?.noWidgetIdeasReason,
     releases[0]?.summary, ...(releases[0]?.changes || [])];
   if (!allowDraft && publishable.some((item) => typeof item === 'string' && item.startsWith('TODO:'))) {
     fail('replace the starter placeholders before building or deploying');

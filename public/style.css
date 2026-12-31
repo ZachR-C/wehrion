@@ -292,3 +292,11 @@ textarea { resize: vertical; line-height: 1.5; }
 .platform-form small { display: block; color: var(--muted); }
 .notification-button { position: relative; display: inline-flex; }
 .notification-button > i { width: 7px; height: 7px; border-radius: 50%; position: absolute; top: 4px; right: 4px; background: var(--work); pointer-events: none; }
+
+.app-widget-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.app-widget-list li { border-bottom: 1px solid var(--line); }
+.app-widget-list li > a, .app-widget-list li > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 2px; }
+.app-widget-list a:hover { color: var(--lavender-ink); }
+.app-widget-list small, .app-widget-metric small { display: block; color: var(--muted); }
+.app-widget-metric strong { font-size: 1.5rem; }
+.app-widget-inactive { background: var(--surface); color: var(--muted); padding: 9px; border-radius: 8px; }
